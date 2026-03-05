@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { X, Key, Chrome, CheckCircle2, AlertCircle, Loader2, ExternalLink, Unlink } from 'lucide-react';
 import { handleAuthClick, revokeToken } from '../../services/googleDriveService';
 import type { AppSettings } from '../../types';
@@ -15,11 +15,16 @@ export default function SettingsView({ settings, onSave, onClose }: SettingsView
   const [googleLoading, setGoogleLoading] = useState(false);
   const [googleError, setGoogleError] = useState('');
   const [saved, setSaved] = useState(false);
+  const savedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Clear the saved-feedback timer if the modal unmounts while it's running
+  useEffect(() => () => { if (savedTimerRef.current) clearTimeout(savedTimerRef.current); }, []);
 
   function handleSave() {
     onSave({ geminiApiKey: geminiKey, googleConnected });
     setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
+    if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
+    savedTimerRef.current = setTimeout(() => setSaved(false), 2000);
   }
 
   async function connectGoogle() {

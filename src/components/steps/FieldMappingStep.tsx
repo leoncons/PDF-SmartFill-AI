@@ -1,9 +1,10 @@
-import { useState, useCallback } from 'react';
+import { useState, useMemo } from 'react';
 import {
   Sparkles, Plus, Trash2, GripVertical, AlertCircle, Loader2,
   ChevronDown, ChevronUp, Edit2, Check, X, Info
 } from 'lucide-react';
 import { suggestFieldGroups } from '../../services/aiService';
+import { FIELD_TYPE_COLORS } from '../../constants/fieldTypes';
 import type { PdfField, FieldGroup } from '../../types';
 
 interface FieldMappingStepProps {
@@ -13,29 +14,25 @@ interface FieldMappingStepProps {
   geminiApiKey: string;
 }
 
-const FIELD_TYPE_COLORS: Record<string, string> = {
-  text: 'bg-blue-100 text-blue-700',
-  checkbox: 'bg-green-100 text-green-700',
-  radio: 'bg-purple-100 text-purple-700',
-  dropdown: 'bg-orange-100 text-orange-700',
-  unknown: 'bg-slate-100 text-slate-600',
-};
-
 interface GroupCardProps {
   group: FieldGroup;
-  allFields: PdfField[];
+  fieldMap: Map<string, PdfField>;
   assignedFields: Set<string>;
   onUpdate: (group: FieldGroup) => void;
   onDelete: () => void;
 }
 
-function GroupCard({ group, allFields, assignedFields, onUpdate, onDelete }: GroupCardProps) {
+function GroupCard({ group, fieldMap, assignedFields, onUpdate, onDelete }: GroupCardProps) {
   const [expanded, setExpanded] = useState(true);
   const [editingLabel, setEditingLabel] = useState(false);
   const [labelValue, setLabelValue] = useState(group.label);
 
-  const availableFields = allFields.filter(
-    (f) => !assignedFields.has(f.name) || group.pdfFields.includes(f.name)
+  // Fields available to be added: unassigned OR already in this group
+  const availableFields = useMemo(
+    () => [...fieldMap.values()].filter(
+      (f) => !assignedFields.has(f.name) || group.pdfFields.includes(f.name)
+    ),
+    [fieldMap, assignedFields, group.pdfFields]
   );
 
   function saveLabel() {
@@ -100,13 +97,12 @@ function GroupCard({ group, allFields, assignedFields, onUpdate, onDelete }: Gro
 
       {expanded && (
         <div className="p-3 space-y-2">
-          {/* Assigned fields */}
           {group.pdfFields.length === 0 ? (
             <p className="text-xs text-slate-400 text-center py-2">No fields assigned. Add fields below.</p>
           ) : (
             <div className="flex flex-wrap gap-1.5">
               {group.pdfFields.map((fieldName) => {
-                const field = allFields.find((f) => f.name === fieldName);
+                const field = fieldMap.get(fieldName); // O(1) lookup
                 return (
                   <div
                     key={fieldName}
@@ -130,8 +126,7 @@ function GroupCard({ group, allFields, assignedFields, onUpdate, onDelete }: Gro
             </div>
           )}
 
-          {/* Add field dropdown */}
-          {availableFields.length > 0 && (
+          {availableFields.length > group.pdfFields.length && (
             <select
               onChange={(e) => { if (e.target.value) { addField(e.target.value); e.target.value = ''; } }}
               defaultValue=""
@@ -160,8 +155,21 @@ export default function FieldMappingStep({
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState('');
 
-  const assignedFields = new Set(fieldGroups.flatMap((g) => g.pdfFields));
-  const unassignedFields = pdfFields.filter((f) => !assignedFields.has(f.name));
+  // O(1) field lookups — built once per pdfFields change
+  const fieldMap = useMemo(
+    () => new Map(pdfFields.map((f) => [f.name, f])),
+    [pdfFields]
+  );
+
+  const assignedFields = useMemo(
+    () => new Set(fieldGroups.flatMap((g) => g.pdfFields)),
+    [fieldGroups]
+  );
+
+  const unassignedFields = useMemo(
+    () => pdfFields.filter((f) => !assignedFields.has(f.name)),
+    [pdfFields, assignedFields]
+  );
 
   async function runAiSuggestion() {
     setAiError('');
@@ -196,7 +204,6 @@ export default function FieldMappingStep({
   }
 
   function autoGroup() {
-    // Simple auto-grouping: each field gets its own group
     const groups: FieldGroup[] = pdfFields.map((f) => ({
       id: crypto.randomUUID(),
       label: f.name.replace(/[_-]/g, ' ').replace(/([A-Z])/g, ' $1').trim(),
@@ -214,7 +221,6 @@ export default function FieldMappingStep({
         </p>
       </div>
 
-      {/* Action bar */}
       <div className="flex flex-wrap items-center gap-3">
         <button
           onClick={runAiSuggestion}
@@ -276,7 +282,7 @@ export default function FieldMappingStep({
             <GroupCard
               key={group.id}
               group={group}
-              allFields={pdfFields}
+              fieldMap={fieldMap}
               assignedFields={assignedFields}
               onUpdate={(updated) => updateGroup(i, updated)}
               onDelete={() => deleteGroup(i)}
@@ -285,7 +291,6 @@ export default function FieldMappingStep({
         )}
       </div>
 
-      {/* Unassigned fields warning */}
       {unassignedFields.length > 0 && fieldGroups.length > 0 && (
         <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl">
           <div className="flex items-start gap-2">

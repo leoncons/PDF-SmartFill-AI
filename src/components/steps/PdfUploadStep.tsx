@@ -1,6 +1,7 @@
-import { useState, useRef, useCallback } from 'react';
+import { useState, useRef, useMemo, useCallback } from 'react';
 import { Upload, FileText, X, AlertCircle, Loader2, CheckCircle2, ChevronDown, ChevronUp } from 'lucide-react';
 import { getPdfFields } from '../../services/pdfService';
+import { FIELD_TYPE_COLORS } from '../../constants/fieldTypes';
 import type { PdfField } from '../../types';
 
 interface PdfUploadStepProps {
@@ -8,14 +9,6 @@ interface PdfUploadStepProps {
   pdfFields: PdfField[];
   onPdfLoaded: (file: File, fields: PdfField[]) => void;
 }
-
-const FIELD_TYPE_COLORS: Record<string, string> = {
-  text: 'bg-blue-100 text-blue-700',
-  checkbox: 'bg-green-100 text-green-700',
-  radio: 'bg-purple-100 text-purple-700',
-  dropdown: 'bg-orange-100 text-orange-700',
-  unknown: 'bg-slate-100 text-slate-600',
-};
 
 export default function PdfUploadStep({ pdfFile, pdfFields, onPdfLoaded }: PdfUploadStepProps) {
   const [isDragging, setIsDragging] = useState(false);
@@ -55,13 +48,30 @@ export default function PdfUploadStep({ pdfFile, pdfFields, onPdfLoaded }: PdfUp
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (file) processFile(file);
+    // Reset so the same file can be re-selected
+    e.target.value = '';
   }
 
   const visibleFields = showAllFields ? pdfFields : pdfFields.slice(0, 8);
-  const fieldTypeCount = pdfFields.reduce((acc, f) => {
-    acc[f.type] = (acc[f.type] || 0) + 1;
-    return acc;
-  }, {} as Record<string, number>);
+
+  const fieldTypeCount = useMemo(
+    () => pdfFields.reduce((acc, f) => {
+      acc[f.type] = (acc[f.type] || 0) + 1;
+      return acc;
+    }, {} as Record<string, number>),
+    [pdfFields]
+  );
+
+  // Single hidden file input shared by both the drop zone and the "Change" button
+  const fileInput = (
+    <input
+      ref={fileInputRef}
+      type="file"
+      accept=".pdf"
+      onChange={handleFileChange}
+      className="hidden"
+    />
+  );
 
   return (
     <div className="space-y-6">
@@ -86,13 +96,7 @@ export default function PdfUploadStep({ pdfFile, pdfFields, onPdfLoaded }: PdfUp
             }
           `}
         >
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".pdf"
-            onChange={handleFileChange}
-            className="hidden"
-          />
+          {fileInput}
 
           {loading ? (
             <div className="flex flex-col items-center gap-3">
@@ -122,6 +126,7 @@ export default function PdfUploadStep({ pdfFile, pdfFields, onPdfLoaded }: PdfUp
       ) : (
         /* File loaded */
         <div className="space-y-4">
+          {fileInput}
           <div className="flex items-center gap-4 p-4 bg-green-50 border border-green-200 rounded-xl">
             <div className="w-10 h-10 bg-green-100 rounded-lg flex items-center justify-center flex-shrink-0">
               <FileText className="w-5 h-5 text-green-700" />
@@ -135,27 +140,18 @@ export default function PdfUploadStep({ pdfFile, pdfFields, onPdfLoaded }: PdfUp
             <div className="flex items-center gap-2">
               <CheckCircle2 className="w-5 h-5 text-green-600" />
               <button
-                onClick={() => {
-                  fileInputRef.current?.click();
-                }}
+                onClick={() => fileInputRef.current?.click()}
                 className="text-xs text-slate-500 hover:text-slate-700 underline"
               >
                 Change
               </button>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".pdf"
-                onChange={handleFileChange}
-                className="hidden"
-              />
             </div>
           </div>
 
           {/* Field type summary */}
           <div className="flex flex-wrap gap-2">
             {Object.entries(fieldTypeCount).map(([type, count]) => (
-              <span key={type} className={`px-3 py-1 rounded-full text-xs font-medium ${FIELD_TYPE_COLORS[type]}`}>
+              <span key={type} className={`px-3 py-1 rounded-full text-xs font-medium ${FIELD_TYPE_COLORS[type as keyof typeof FIELD_TYPE_COLORS]}`}>
                 {count} {type}
               </span>
             ))}

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import {
   Play, Download, Eye, CheckCircle2, AlertCircle, Clock, Loader2,
   X, Archive, RotateCcw, FileText, ExternalLink
@@ -28,7 +28,6 @@ function sanitizeFilename(name: string): string {
 }
 
 function buildFilename(row: Record<string, string>, index: number): string {
-  // Try to build a meaningful filename from common fields
   const nameFields = ['name', 'fullname', 'full_name', 'firstname', 'first_name', 'customer', 'applicant'];
   for (const key of Object.keys(row)) {
     if (nameFields.includes(key.toLowerCase()) && row[key]) {
@@ -36,6 +35,15 @@ function buildFilename(row: Record<string, string>, index: number): string {
     }
   }
   return `filled_form_${index + 1}.pdf`;
+}
+
+function makeInitialFiles(rows: DataSource['rows']): GeneratedFile[] {
+  return rows.map((row, i) => ({
+    id: crypto.randomUUID(),
+    rowIndex: i,
+    fileName: buildFilename(row, i),
+    status: 'pending' as GenerationStatus,
+  }));
 }
 
 export default function ResultsStep({
@@ -51,27 +59,27 @@ export default function ResultsStep({
   const [zipping, setZipping] = useState(false);
   const abortRef = useRef(false);
 
-  const initFiles = useCallback((): GeneratedFile[] => {
-    return dataSource.rows.map((row, i) => ({
-      id: crypto.randomUUID(),
-      rowIndex: i,
-      fileName: buildFilename(row, i),
-      status: 'pending' as GenerationStatus,
-    }));
-  }, [dataSource.rows]);
-
-  // Initialize files if not already done
+  // Initialize pending file list when the data source rows change
   useEffect(() => {
     if (generatedFiles.length === 0) {
-      onGeneratedFilesChange(initFiles());
+      onGeneratedFilesChange(makeInitialFiles(dataSource.rows));
     }
+  }, [dataSource.rows]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Revoke all blob object URLs when the component unmounts to prevent memory leaks
+  useEffect(() => {
+    return () => {
+      for (const f of generatedFiles) {
+        if (f.previewUrl) URL.revokeObjectURL(f.previewUrl);
+      }
+    };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function startGeneration() {
     abortRef.current = false;
     setIsGenerating(true);
 
-    const files = initFiles();
+    const files = makeInitialFiles(dataSource.rows);
     onGeneratedFilesChange(files);
 
     const updated = [...files];
@@ -79,7 +87,6 @@ export default function ResultsStep({
     for (let i = 0; i < dataSource.rows.length; i++) {
       if (abortRef.current) break;
 
-      // Set loading
       updated[i] = { ...updated[i], status: 'loading' };
       onGeneratedFilesChange([...updated]);
 
@@ -108,7 +115,11 @@ export default function ResultsStep({
 
   function resetGeneration() {
     stopGeneration();
-    onGeneratedFilesChange(initFiles());
+    // Revoke existing preview URLs before resetting
+    for (const f of generatedFiles) {
+      if (f.previewUrl) URL.revokeObjectURL(f.previewUrl);
+    }
+    onGeneratedFilesChange(makeInitialFiles(dataSource.rows));
     setPreviewFile(null);
   }
 
@@ -144,10 +155,12 @@ export default function ResultsStep({
     URL.revokeObjectURL(url);
   }
 
-  const completedCount = generatedFiles.filter((f) => f.status === 'completed').length;
-  const errorCount = generatedFiles.filter((f) => f.status === 'error').length;
-  const pendingCount = generatedFiles.filter((f) => f.status === 'pending').length;
-  const totalCount = generatedFiles.length;
+  const { completedCount, errorCount, pendingCount, totalCount } = useMemo(() => ({
+    completedCount: generatedFiles.filter((f) => f.status === 'completed').length,
+    errorCount: generatedFiles.filter((f) => f.status === 'error').length,
+    pendingCount: generatedFiles.filter((f) => f.status === 'pending').length,
+    totalCount: generatedFiles.length,
+  }), [generatedFiles]);
 
   const progress = totalCount > 0 ? ((completedCount + errorCount) / totalCount) * 100 : 0;
 

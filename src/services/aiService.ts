@@ -1,8 +1,21 @@
 import { GoogleGenAI } from '@google/genai';
 import type { PdfField, FieldGroup } from '../types';
 
+const GEMINI_MODEL = 'gemini-2.0-flash';
+
+// Cache client instances by API key to avoid re-instantiating on every call
+const clientCache = new Map<string, GoogleGenAI>();
+
 function getClient(apiKey: string): GoogleGenAI {
-  return new GoogleGenAI({ apiKey });
+  if (!clientCache.has(apiKey)) {
+    clientCache.set(apiKey, new GoogleGenAI({ apiKey }));
+  }
+  return clientCache.get(apiKey)!;
+}
+
+/** Strip markdown code fences that some models wrap JSON responses in */
+function extractJson(text: string): string {
+  return text.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
 }
 
 export async function suggestFieldGroups(
@@ -46,14 +59,11 @@ Rules:
 - Do not create groups with empty pdfFields arrays`;
 
   const response = await client.models.generateContent({
-    model: 'gemini-2.0-flash',
+    model: GEMINI_MODEL,
     contents: prompt,
   });
 
-  const text = response.text ?? '';
-
-  // Strip markdown code fences if present
-  const cleaned = text.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
+  const cleaned = extractJson(response.text ?? '');
 
   let parsed: { groups: { label: string; pdfFields: string[] }[] };
   try {
@@ -108,12 +118,11 @@ Rules:
 - Use exact column names from the list`;
 
   const response = await client.models.generateContent({
-    model: 'gemini-2.0-flash',
+    model: GEMINI_MODEL,
     contents: prompt,
   });
 
-  const text = response.text ?? '';
-  const cleaned = text.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
+  const cleaned = extractJson(response.text ?? '');
 
   try {
     const parsed = JSON.parse(cleaned);

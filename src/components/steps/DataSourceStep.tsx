@@ -235,6 +235,12 @@ function ColumnMappingPanel({
 
 type TabType = DataSourceType;
 
+const TABS: { id: TabType; label: string; icon: React.FC<{ className?: string }> }[] = [
+  { id: 'csv', label: 'CSV / Excel', icon: Upload },
+  { id: 'google_sheets', label: 'Google Sheets', icon: Chrome },
+  { id: 'manual', label: 'Manual Entry', icon: Edit3 },
+];
+
 export default function DataSourceStep({
   fieldGroups,
   dataSource,
@@ -292,12 +298,6 @@ export default function DataSourceStep({
       rows: manualRows.filter((r) => Object.values(r).some((v) => v.trim() !== '')),
     });
   }
-
-  const TABS = [
-    { id: 'csv' as TabType, label: 'CSV / Excel', icon: Upload },
-    { id: 'google_sheets' as TabType, label: 'Google Sheets', icon: Chrome },
-    { id: 'manual' as TabType, label: 'Manual Entry', icon: Edit3 },
-  ];
 
   return (
     <div className="space-y-6">
@@ -440,13 +440,16 @@ export default function DataSourceStep({
                 <p className="text-xs text-green-600">Sheet: {dataSource.sheetName}</p>
               )}
             </div>
-            <button
-              onClick={() => { setLoading(false); }}
-              className="text-green-600 hover:text-green-800"
-              title="Refresh"
-            >
-              <RefreshCw className="w-4 h-4" />
-            </button>
+            {dataSource.type === 'google_sheets' && dataSource.sheetId && (
+              <button
+                onClick={handleGoogleSheets}
+                disabled={loading}
+                className="text-green-600 hover:text-green-800 disabled:opacity-40"
+                title="Re-fetch from Google Sheets"
+              >
+                <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+              </button>
+            )}
           </div>
 
           {/* Preview table */}
